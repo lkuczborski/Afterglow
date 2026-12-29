@@ -4,7 +4,8 @@
 <meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Afterglow</title>
 <meta name=description content="An endless drifting game in your browser, on its own engine written in Rust. Nothing to install.">
-<link rel=icon href=icon.svg type=image/svg+xml><link rel=apple-touch-icon href=icon.png>
+<link rel=icon href=icon.svg type=image/svg+xml><link rel=apple-touch-icon href=icon.png><link rel=manifest href=app.webmanifest>
+<meta name=apple-mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-status-bar-style content=black-translucent>
 <meta name=theme-color content="#0b0409">
 <meta property=og:type content=website><meta property=og:title content="Afterglow, an endless drifting game">
 <meta property=og:description content="Slide, link the next drift, race the sunset into a neon city. Runs in your browser, nothing to install.">
@@ -20,11 +21,11 @@
   <div id=combo><div id=row><div id=mul><span></span></div><b id=stake></b></div><div id=bar><i></i></div><b id=links></b></div>
   <div id=feed aria-live=polite></div>
   <div id=bend aria-hidden=true><i></i><i></i><i></i></div>
-  <div id=tools><button id=tview type=button>View</button><button id=tphoto type=button>Photo</button></div>
+  <div id=tools><button id=tview type=button>View</button><button id=tphoto type=button>Photo</button><button id=tfull type=button hidden>Full</button></div>
   <canvas id=arc width=760 height=250 aria-hidden=true></canvas>
   <div id=dash class=pane><div id=spd><b id=kmh>0</b><span>km/h</span><b id=gear>1</b></div><div id=revs aria-hidden=true></div><div id=nos><div id=tank><i></i></div><p><b>Nitro</b><span id=noskey>Shift</span></p></div></div>
 </div>
-<div id=menu><h1>Afterglow</h1><p id=lead>Loading the road</p><p id=why></p><div id=res hidden></div><div id=acts><button id=go disabled>Drive</button><button id=again type=button hidden>Replay</button><button id=cars type=button disabled>Garage</button><button id=snap type=button class=quiet disabled>Photo</button><button id=gfx type=button class=quiet aria-expanded=false aria-controls=opts>Settings</button></div>
+<div id=menu><button id=full type=button class=quiet hidden><svg viewBox="0 0 20 20" aria-hidden=true><path class=o d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/><path class=i d="M7 2v5H2M18 7h-5V2M13 18v-5h5M2 13h5v5"/></svg><span>Full screen</span></button><h1>Afterglow</h1><p id=lead>Loading the road</p><p id=why></p><div id=res hidden></div><div id=acts><button id=go disabled>Drive</button><button id=again type=button hidden>Replay</button><button id=cars type=button disabled>Garage</button><button id=snap type=button class=quiet disabled>Photo</button><button id=gfx type=button class=quiet aria-expanded=false aria-controls=opts>Settings</button></div>
   <form id=opts hidden>
     <fieldset id=vols><legend>Sound</legend><label class=vol>Music<input type=range data-vol=music min=0 max=100 step=5></label><label class=vol>Effects<input type=range data-vol=fx min=0 max=100 step=5></label><label><input type=checkbox id=mute checked><span>Sound on</span></label></fieldset>
     <fieldset><legend>Quality</legend><label><input type=radio name=q value=0><span>Low</span></label><label><input type=radio name=q value=1><span>Medium</span></label><label><input type=radio name=q value=2><span>High</span></label><label><input type=radio name=q value=3><span>Ultra</span></label></fieldset>

@@ -1,0 +1,13 @@
+{
+  "name": "Afterglow",
+  "description": "An endless drifting game on its own engine.",
+  "id": "./",
+  "start_url": "./",
+  "display": "fullscreen",
+  "background_color": "#0b0409",
+  "theme_color": "#0b0409",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

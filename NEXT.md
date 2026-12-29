@@ -29,6 +29,11 @@ city 18.4 -> 13.8 ms, pass 14.8, coast 12.0, bridge 11.2, garage 11.9; 60 in all
 - Pictures against round one: 0.2-0.7 of 255 on average, trembling equal in seven scenes. `try.py` measures shader variants, `even.sh` the spread over frames.
 - Left: 0.2-0.4 s standing still when a stage starts, once a single 80 ms gap in the city; cause unknown.
 
+## Full screen, 29 Dec (branch `feature/full-screen`)
+F anywhere, the button in the corner of the menu, `Full` next to `View` and `Photo` on touch screens. The whole page goes full screen, so meters and menus come along. Escape leaves full screen first and does not close the garage or Photo Mode with it.
+iPhone: Safari lets only video fill the screen, so the buttons hide and the menu says to add the page to the Home Screen; `web/app.webmanifest` makes it open without browser bars.
+Check: `node tools/pagecam/full.mjs OUT_DIR` (dist served on 8123).
+
 ## Launch check, 29 Dec (branch `fix/launch-check`)
 - Phones: start on Low (tablets Medium), meters at least .76 of full size on touch screens, menus keep clear of the notch. Nitro could not be pressed at all: `#hud` lets touches through and `#nos` had inherited it.
 - WebGPU is asked for before anything is downloaded; without it `cannot()` says where the game runs. The iOS Simulator has no WebGPU, so it is good for testing exactly that page and nothing else.
