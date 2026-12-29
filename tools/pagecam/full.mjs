@@ -12,6 +12,10 @@ await key('KeyF','f',70);await see('F in the menu',{full:true,menu:true,label:'L
 await key('KeyF','f',70);await see('F again',{full:false,label:'Full screen'});
 await click('#full');await see('button',{full:true,menu:true,focus:'go'});
 await key('Enter','Enter',13);await see('Enter drives, stays full',{full:true,menu:false,focus:'c'});
+// a held accelerator must survive F: the car keeps gaining speed in both directions
+const press=(type,code,k,v)=>b.tell('Input.dispatchKeyEvent',{type,code,key:k,windowsVirtualKeyCode:v}),speed=()=>b.run('return app.view()[8]');
+await press('keyDown','ArrowUp','ArrowUp',38);await zz(700);const v0=await speed();await key('KeyF','f',70);const v1=await speed();await key('KeyF','f',70);const v2=await speed();await press('keyUp','ArrowUp','ArrowUp',38);await zz(900);const v3=await speed();
+{const ok=v1>v0&&v2>v1&&v3<v2;if(!ok)bad++;console.log(ok?'ok  ':'BAD ','Up held through F twice, then let go',[v0,v1,v2,v3].map(x=>x.toFixed(1)).join(' '))}
 await key('KeyF','f',70);await see('F while driving',{full:false,menu:false,focus:'c'});
 await key('KeyF','f',70);await see('F while driving, back',{full:true,menu:false});await zz(1500);await b.pic(out+'/full-drive.png');
 await b.run('document.getElementById("tools").style.display="flex"');await click('#tfull');await see('thumb button',{full:false,menu:false});
