@@ -12,6 +12,7 @@ fn now() -> f64 { web_sys::window().unwrap().performance().unwrap().now() }
 
 #[wasm_bindgen]
 pub struct App {
+    lost: Arc<std::sync::atomic::AtomicBool>,
     d: wgpu::Device,
     q: wgpu::Queue,
     surface: wgpu::Surface<'static>,
@@ -90,6 +91,8 @@ impl App {
         let surface = inst.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(|e| err(&e))?;
         let ad = inst.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() }).await.map_err(|e| err(&e))?;
         let (d, q) = ad.request_device(&wgpu::DeviceDescriptor { required_limits: wgpu::Limits::default(), required_features: ad.features() & wgpu::Features::TIMESTAMP_QUERY, ..Default::default() }).await.map_err(|e| err(&e))?;
+        let lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        { let l = lost.clone(); d.set_device_lost_callback(move |_, _| l.store(true, Relaxed)); }
         d.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| web_sys::console::error_1(&format!("gpu: {e}").into())));
         let caps = surface.get_capabilities(&ad);
         let format = caps.formats.iter().copied().find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm)).unwrap_or(caps.formats[0]);
@@ -109,7 +112,7 @@ impl App {
         let g = Game::attract(seed, region((profile.runs + 1) % 4));
         let st = Stage::new(&g);
         let driven = profile.dressed(profile.car);
-        Ok(App { tape: None, driven, show: None, kept: None, rolling: false, done: false, past: None, quiet: 0, plate: None, thaw: 0.0, next: None, calm: 0, d, q, surface, config, r, st, g, car: profile.car, profile, events: vec![], gpu: Arc::new(AtomicU32::new(0)), flying: Arc::new(AtomicU32::new(0)), seed, pacer, paced: true, rate: 1.0 })
+        Ok(App { lost, tape: None, driven, show: None, kept: None, rolling: false, done: false, past: None, quiet: 0, plate: None, thaw: 0.0, next: None, calm: 0, d, q, surface, config, r, st, g, car: profile.car, profile, events: vec![], gpu: Arc::new(AtomicU32::new(0)), flying: Arc::new(AtomicU32::new(0)), seed, pacer, paced: true, rate: 1.0 })
     }
 
     pub fn resize(&mut self, w: u32, h: u32, scale: f32) {
@@ -118,6 +121,8 @@ impl App {
         self.r.resize(&self.d, (w, h), scale);
     }
     pub fn debug(&mut self, v: u32) { self.r.debug = v; }
+    /// The browser took the graphics chip away; nothing can be drawn any more.
+    pub fn lost(&self) -> bool { self.lost.load(Relaxed) }
     pub fn set_particles(&mut self, k: f32) { self.st.fx.quality = k; }
 
     /// Mode 0 journey, 1 stage, 2 daily (arg = day number), 3 showcase behind the menus.
