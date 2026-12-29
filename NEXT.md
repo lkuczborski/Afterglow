@@ -1,4 +1,4 @@
-# Where this stands (26 Dec 2026)
+# Where this stands (28 Dec 2026)
 
 The six new cars, the new traffic, the new sound, the new sky, sun rays and golden hour are all in the browser game (`dist`).
 Folders: see `README.md`. `media/` (clips, stills, art proposals) and `attic/` (one-off checking scripts, old models) stay out of git. So do the scans: `bash tools/scans/fetch.sh` downloads what is missing.
@@ -143,6 +143,14 @@ Causes found and fixed, all in `post.wgsl` unless noted:
 - Judge a hand in bare clay from all sides, not only painted: rounded shapes that overlap add thickness and make lumps (that was the bump at the index knuckle).
 - Blocky squares in dappled sun on paint came from `shade.wgsl`: it now also tests the very spot, not only its surroundings.
 - Cost at 1080p Ultra: 0.1-0.3 ms a frame. Recorder: `HALL=` takes three more numbers that shift the aim (forward, up, right).
+
+## The renderer, taken apart, 28 Dec (clip 30)
+- One ride (coast seed 31, Nocturne, `tools/runs/layers/ride.plan`, from 52.9 s) filmed once per step of the picture and slid over each other; `tools/layers.py` is the whole edit (header has the commands):
+  `scout`, `film draft|4k`, `words`, `sound` (Blender's Python), `cut draft|4k OUT.mp4`. After changing `AT`, `STOPS` or the plan run `scout` again: it also stores the exposure of every frame.
+- Recorder: `LAYER=20` triangles, 21 distance, 22 direction, 23 colour, 24 material; light added up: 30 sun, 31 sky and bounce, 32 lamps and neon, 33 reflections, 34 air. Shader lines starting with `//%` do this and are
+  comments in the browser. 30 and 31 are shown 2.3 times brighter than they are in the finished picture. `LIGHT=file` keeps exposure the same in every layer, `SPAN=a,b` draws only those seconds of a run.
+- `CAM='way:second,angle,height,distance,lens,aim up,aim sideways|...'` flies a camera around the car. `AFTER=run.plan,85 ace ...` continues an earlier run from second 85.
+- `target/release/layers` lays films over each other as sheets on the graphics chip (slides, the 3D pile); `FROM=` / `TO=` make only a part.
 
 ## Small things left
 Seen in close photos: the mirrored outline on a bonnet can have a slightly serrated edge (still 88).

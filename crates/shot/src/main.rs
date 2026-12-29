@@ -32,11 +32,17 @@ fn main() {
     let inst = wgpu::Instance::default();
     let ad = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).unwrap();
     // Default limits are what browsers guarantee, so anything that passes here runs on the web.
-    let (d, q) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { required_limits: wgpu::Limits::default(), required_features: ad.features() & wgpu::Features::TIMESTAMP_QUERY, ..Default::default() })).unwrap();
+    let (d, q) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { required_limits: wgpu::Limits::default(), required_features: ad.features() & if std::env::var("LAYER").is_ok() { wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::SHADER_BARYCENTRICS } else { wgpu::Features::TIMESTAMP_QUERY }, ..Default::default() })).unwrap();
     let f = wgpu::TextureFormat::Rgba8Unorm;
     let [pack, nature, cars, low, far, land, props, props_l, city, tunnel, skyline, hall, crew, scans] = ["world.agp", "nature.agp", "cars.agp", "cars_l.agp", "towers_l.agp", "nature_l.agp", "props.agp", "props_l.agp", "city.agp", "tunnel.agp", "skyline.agp", "garage.agp", "driver.agp", "tex.agt"].map(|f| std::fs::read(format!("assets/{f}")).unwrap());
     let mut r = Renderer::new(&d, &q, f, (w, h), Quality { scale: std::env::var("SCALE").ok().and_then(|x| x.parse().ok()).unwrap_or(1.0), ..Quality::ULTRA }, &[&pack, &nature, &cars, &low, &far, &land, &props, &props_l, &city, &tunnel, &skyline, &hall, &crew], &scans);
     r.film = std::env::var("BENCH").is_err();
+    // LAYER=20..34 films an unfinished picture (Renderer::layer; 0 is the finished one), LIGHT=file reads the eye's adaptation from there, frame by
+    // frame, or writes it if the file does not exist. SPAN=a,b draws only those seconds of the film; the run and the camera still go through all of it,
+    // so films of different layers fit onto each other exactly.
+    r.layer = std::env::var("LAYER").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
+    let eye = std::env::var("LIGHT").ok(); let seen: Option<Vec<f32>> = eye.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map(|s| s.lines().map(|x| x.parse().unwrap()).collect()); let mut saw = String::new();
+    let span = std::env::var("SPAN").ok().map(|s| { let (a, b) = s.split_once(',').unwrap(); ((a.parse::<f32>().unwrap() * 60.0).round() as usize, (b.parse::<f32>().unwrap() * 60.0).round() as usize) });
     r.debug = std::env::var("DEBUG").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
     let tex = d.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: f, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[], texture_binding_view_dimension: None });
     let view = tex.create_view(&Default::default());
@@ -198,7 +204,7 @@ fn main() {
     let pull = std::env::var("HAND").ok().and_then(|h| { let (a, b) = h.split_once(',')?; Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?)) });
     r.fine_mirror = (st.cam.orbit.is_some() || std::env::var("FINE").is_ok()) && std::env::var("BENCH").is_err();
     let mut late = r.debug;
-    for i in 0..warm + frames {
+    for i in 0..warm + span.map_or(frames, |s| s.1.min(frames)) {
         // Views 8 and up look at one frame only: reflections are read from the frame before, which has to be the real picture.
         if r.debug > 7 || i == 0 { late = late.max(r.debug); r.debug = 0; }
         if late > 7 { if i + 1 == warm + frames { r.debug = late; } } else { r.debug = late; }
@@ -244,7 +250,7 @@ fn main() {
                 g.traffic.push(afterglow_core::game::Traffic { kind: n[0] as u8, s, lane: lat, speed: pace, p, yaw: up + n.get(4).copied().unwrap_or(0.0), done: true, tint: n[1] as u8, gap: 99.0, pace, v: g.car.vdir.cos() * pace * afterglow_core::glam::Vec3::X + g.car.vdir.sin() * pace * afterglow_core::glam::Vec3::Z, yaw_rate: 0.0, loose: 0.0, turn: 0.0 });
             }
         }
-        if let Some(c) = &mut film { let mut cam = st.cam; c.frame(&mut cam, &g, u, dt, st.time); st.held = Some(cam); }
+        if let Some(c) = &mut film { c.fly((i as f32 - warm as f32) / 60.0); let mut cam = st.cam; c.frame(&mut cam, &g, u, dt, st.time); st.held = Some(cam); }
         st.tick(&g, dt, w as f32 / h as f32);
         if let (Some(v), Some(h)) = (&hallway, &mut st.garage) {
             let at = |k: usize| afterglow_shot::cam::along(v[k], u.clamp(0.0, 1.0));
@@ -260,12 +266,23 @@ fn main() {
         if hud.is_some() { log.push(format!("[{:?},{:?}]", st.view(&g), told)); }
         // HOP=.52 : swap to that sharpness and back every ten frames, as the browser does when the load changes; HOP=-.52 forgets the past each time.
         if let Some(k) = std::env::var("HOP").ok().and_then(|x| x.parse::<f32>().ok()).filter(|_| i >= warm && i % 10 == 0) { let home = std::env::var("SCALE").ok().and_then(|x| x.parse().ok()).unwrap_or(1.0f32); if k < 0.0 { r.cut(); } r.resize(&d, (w, h), if r.q.scale == home { k.abs() } else { home }); }
+        // Before its span a film only drives; the last second and a half of that is drawn, for everything that builds up over frames.
+        if let Some((a, _)) = span { if i + 90 < warm + a { continue; } if i + 90 == warm + a { r.cut(); } }
+        if let Some(e) = &seen { r.expose = Some(e[i.min(e.len() - 1)]); }
         r.render(&d, &q, &view, &g, &mut st, &CARS[car], dt);
+        if eye.is_some() && seen.is_none() {
+            let b = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: 16, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+            let mut e = d.create_command_encoder(&Default::default()); e.copy_buffer_to_buffer(r.eye(), 0, &b, 0, 16); q.submit([e.finish()]);
+            b.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap()); d.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap();
+            saw += &format!("{}\n", f32::from_le_bytes(b.slice(..4).get_mapped_range().unwrap()[..4].try_into().unwrap()));
+        }
         if video { { let s = cue::sound(&g, dt / real, 1); snd.state = afterglow_audio::State::from(&st.garage.as_ref().map_or(s, |h| h.sound(s))); } let want = ((i + 1) as f32 * 800.0) as usize; while heard.len() < want { snd.render(&mut buf.0, &mut buf.1); heard.extend(buf.0.iter().zip(&buf.1).map(|(a, b)| [*a, *b])); } }
-        if i >= warm { ff.stdin.as_mut().unwrap().write_all(&grab()).unwrap(); } else if i % 3 == 0 { d.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap(); }
+        if i >= warm + span.map_or(0, |s| s.0) { ff.stdin.as_mut().unwrap().write_all(&grab()).unwrap(); } else if i % 3 == 0 { d.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).unwrap(); }
     }
     drop(ff.stdin.take());
     ff.wait().unwrap();
+    if let Some(f) = eye.filter(|_| !saw.is_empty()) { std::fs::write(f, saw).unwrap(); }
+    if span.is_some() { let _ = std::fs::rename(&raw, &out); println!("{out}: {} fps", (r.stats.draws > 0) as u32 as f32 * (warm + frames) as f32 / t0.elapsed().as_secs_f32()); return; }
     if video {
         let (n, m) = (heard.len(), 480usize); let cut = &mut heard[(warm * 800).min(n)..]; let k = cut.len(); let end = std::env::var("QUIET").map_or(24000usize, |_| 1); for i in 0..m.min(k) { let a = i as f32 / m as f32; for c in 0..2 { cut[i][c] *= a; } } for i in 0..end.min(k) { let a = i as f32 / end as f32; for c in 0..2 { cut[k - 1 - i][c] *= a; } }
         let w = format!("{out}.wav"); wav(&w, 48000, cut);

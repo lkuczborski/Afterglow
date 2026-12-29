@@ -57,6 +57,13 @@ const POPUP: [(f32, f32, f32); 6] = [(0.0, 0.0, 0.0), (1.802, 0.6840, 0.7518), (
 macro_rules! wgsl { ($n:literal) => { &*shader_text($n, include_str!(concat!("../shaders/", $n))) } }
 fn shader_text(_name: &str, text: &'static str) -> std::borrow::Cow<'static, str> {
     #[cfg(not(target_arch = "wasm32"))]
+    // Lines starting with //% belong to the recorder's look inside the renderer (LAYER=20..34).
+    if std::env::var_os("LAYER").is_some() {
+        // The browser knows no @builtin(barycentric), so it comes in only here: where in its triangle a pixel lies.
+        return text.replace("//%", "").replace("@fragment fn fs(v: VO) -> G { return shade(v); }", "@fragment fn fs(v: VO, @builtin(barycentric) b: vec3f) -> G { return wired(shade(v), b); }")
+            .replace("fn fs_cut(v: VO) -> G {", "fn fs_cut(v: VO, @builtin(barycentric) b: vec3f) -> G {").replace("  return shade(v);\n}", "  return wired(shade(v), b);\n}").into();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(t) = std::env::var_os("WGSL").and_then(|d| std::fs::read_to_string(std::path::Path::new(&d).join(_name)).ok()) { return t.into(); }
     text.into()
 }
@@ -257,6 +264,12 @@ pub struct Renderer {
     pub hdr_out: bool,
     /// 0 off; 1 shadow, 2 GI, 3 AO, 4 screen reflections, 5 albedo, 6 normals, 7 fog.
     pub debug: u32,
+    /// The picture as it stands after one step of the way, for films about the renderer: 20 triangles, 21 distance, 22 direction, 23 colour,
+    /// 24 material; then light added up: 30 sun, 31 sky and bounced light, 32 lamps and neon, 33 reflections, 34 air. 0 is the finished picture.
+    /// Needs the shaders of LAYER=.
+    pub layer: u32,
+    /// Keeps the eye's adaptation at this value instead of measuring it, so that unfinished pictures are as bright as they are in the finished one.
+    pub expose: Option<f32>,
     /// Offline pictures take four times the reflection samples.
     pub fine_mirror: bool,
     /// Filming, where every frame may take its time: more samples for soft shadows.
@@ -546,7 +559,7 @@ impl Renderer {
         let dyn_b = [buf("dynamic", DYN * 64, st), buf("dynamic prev", DYN * 64, st)];
         let fx_b = buf("particles", (fx::MAX + 1500) * std::mem::size_of::<fx::Pt>(), st);
         let mark_b = buf("marks", fx::MARKS * 192, BufferUsages::VERTEX);
-        let expo_b = buf("exposure", 16, st);
+        let expo_b = buf("exposure", 16, st | BufferUsages::COPY_SRC);
         let pass_b: Vec<_> = (0..12).map(|_| buf("pass", 64, un)).collect();
         let ipass_b: Vec<_> = (0..12).map(|_| buf("ipass", 64, un)).collect();
 
@@ -628,7 +641,7 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
         let t = targets(&bs, size, q.scale, false, None);
         let nm = meshes.len();
         Renderer {
-            ahead: HashMap::new(), moved: false, q, out: size, hdr_out: false, debug: 0, fine_mirror: false, film: false, keep: false, sheet: None, gathered: 0, gist: vec![], art: tex2(d, "lettering", 1, 1, TextureFormat::Rgba8Unorm, false), ask: None, told: Default::default(), t, meshes, by_name, vb, ib, blocks: HashMap::new(), g_scene, g_inst, g_dyn, g_cube, g_pane, pop: 0.0, g_gi, g_gi_out, g_rl, g_rl_out, g_pano, g_atmo, g_cloud, g_cloud_sz, sky, cloud, cloud_layers, cloud_b, deck: Deck::default(), mood: Vec4::ZERO, g_decal, pano_mips, shadow_layers, cube_faces, cube_mips, l, p, frame_b, look_b, lamp_b, tile_b, fine_b, flame_b, g_flame, inst_b, dyn_b, fx_b, mark_b, expo_b, pass_b, ipass_b,
+            ahead: HashMap::new(), moved: false, q, out: size, hdr_out: false, debug: 0, layer: 0, expose: None, fine_mirror: false, film: false, keep: false, sheet: None, gathered: 0, gist: vec![], art: tex2(d, "lettering", 1, 1, TextureFormat::Rgba8Unorm, false), ask: None, told: Default::default(), t, meshes, by_name, vb, ib, blocks: HashMap::new(), g_scene, g_inst, g_dyn, g_cube, g_pane, pop: 0.0, g_gi, g_gi_out, g_rl, g_rl_out, g_pano, g_atmo, g_cloud, g_cloud_sz, sky, cloud, cloud_layers, cloud_b, deck: Deck::default(), mood: Vec4::ZERO, g_decal, pano_mips, shadow_layers, cube_faces, cube_mips, l, p, frame_b, look_b, lamp_b, tile_b, fine_b, flame_b, g_flame, inst_b, dyn_b, fx_b, mark_b, expo_b, pass_b, ipass_b,
             pano, shadow, hill, hill_at: (Mat4::IDENTITY, Vec3::ZERO), noise, puff, sh, hc, hc_depth, cube, cube_depth, s_lin, s_rep, s_cmp, frame: 0, crew: HashMap::new(), prev_vp: Mat4::IDENTITY, prev_origin: Vec3::ZERO, prev_fire: (Vec3::ZERO, Vec3::ZERO, false), prev_gi: Vec4::splat(1e6), cube_at: [Vec3::ZERO; 6], far_shadow: [(Mat4::IDENTITY, Vec3::ZERO); 2], cache_at: (Vec3::ZERO, 0.0), prev_pose: HashMap::new(), buckets: vec![vec![vec![]; nm]; PASSES], format, stats: Stats::default(),
         }
     }
@@ -818,7 +831,7 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
         let fu = FrameU {
             vp, vp_nj, inv_vp: vp.inverse(), prev_vp: prev, shadow: shadows, cam: eye.extend(st.time), light: ld.extend(0.11), light_col: look.light_col.extend(look.is_sun), sun: look.sun.extend(look.disc),
             zenith: look.zen.extend(look.stars), mid: look.mid.extend(look.cover), horizon: look.hor.extend(look.beam), glow: look.glow.extend(look.gold), cloud_lit: look.lit.extend(look.flash), cloud_dark: look.dark.extend(NEAR),
-            res: vec4(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32), jitter: vec4(j.x / w as f32, j.y / h as f32, self.debug as f32, self.fine_mirror as u32 as f32 * if self.keep { 2.0 } else { 1.0 } + if self.film { 0.25 } else { 0.0 }), origin: origin.extend((self.frame % 4096) as f32), weather: vec4(look.wet, look.rain, look.mist, look.night), fog: look.fog.extend(cp.y),
+            res: vec4(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32), jitter: vec4(j.x / w as f32, j.y / h as f32, if self.layer > 0 { self.layer as f32 / 100.0 } else { self.debug as f32 }, self.fine_mirror as u32 as f32 * if self.keep { 2.0 } else { 1.0 } + if self.film { 0.25 } else { 0.0 }), origin: origin.extend((self.frame % 4096) as f32), weather: vec4(look.wet, look.rain, look.mist, look.night), fog: look.fog.extend(cp.y),
             gi, gi_prev: vec4(self.prev_gi.x, self.prev_gi.y, self.prev_gi.z, if self.frame < 24 { 0.75 } else { 0.94 }), hc: vec4(hcc.x, hcc.z, HC_SIZE, low), car: carr.extend(brake), car_fwd: cf.extend(head),
             car_misc: vec4(c.speed, c.slip, if g.light < game::AFTERGLOW { 1.0 } else { 0.0 }, if self.hdr_out { 1.0 } else { 0.0 }), counts: vec4(lamps.len() as f32, if self.q.cube > 0 { 1.0 } else { 0.0 }, st.director.tunnel, dt),
             atm: look.atm.extend(SUN), night_lo: look.night_lo.extend(look.haze_km), night_hi: look.night_hi.extend(look.rays * (1.0 - st.director.tunnel)), cloudp, sky_a, sky_b, hill, car_up: if hall.is_some() { Vec3::Y } else { c.up }.extend(if shown { 0.0 } else { 1.0 }),
@@ -1239,7 +1252,7 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
             for (k, ix) in &blocks[FADE] { slab(&mut r, self.blocks[k].vb.as_ref().unwrap(), *ix, &mut stats); }
             for (k, ix) in &cards { slab(&mut r, self.blocks[k].cards.as_ref().unwrap(), *ix, &mut stats); }
             r.set_pipeline(&self.p.water); r.draw(0..170 * 72 * 6, 0..1);
-            if nmk > 0 { r.set_pipeline(&self.p.decal); r.set_bind_group(0, &self.g_decal, &[]); r.set_vertex_buffer(0, self.mark_b.slice(..)); r.draw(0..nmk, 0..1); }
+            if nmk > 0 && self.layer != 20 { r.set_pipeline(&self.p.decal); r.set_bind_group(0, &self.g_decal, &[]); r.set_vertex_buffer(0, self.mark_b.slice(..)); r.draw(0..nmk, 0..1); }
         }
         {
             let (x, y) = (t.hw.div_ceil(8), t.hh.div_ceil(8));
@@ -1252,17 +1265,18 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
             if fire.on { let mut c = compute_pass(&mut e, "flame"); c.set_pipeline(&self.p.flame); c.set_bind_group(0, &self.g_flame, &[]); c.dispatch_workgroups(1, 1, 1); }
             if prof_on() { for j in &jobs { run(&mut compute_pass(&mut e, j.0), j); } } else { let mut c = compute_pass(&mut e, "screen"); for j in &jobs { run(&mut c, j); } }
         }
+        let airy = self.layer == 0 || self.layer > 33;
         // One pass for everything that builds the picture: on a phone or a Mac it never leaves the chip's fast tile memory in between.
-        { let mut r = pass(&mut e, "smoke", &[(&t.soft[0].v, Some([0.0; 4])), (&t.soft[1].v, Some([0.0; 4]))], None); if veil.is_some() { r.set_pipeline(&self.p.soft); r.set_bind_group(0, &gs.soft, &[]); r.draw(0..4, 0..nsoft); } }
+        { let mut r = pass(&mut e, "smoke", &[(&t.soft[0].v, Some([0.0; 4])), (&t.soft[1].v, Some([0.0; 4]))], None); if veil.is_some() && airy { r.set_pipeline(&self.p.soft); r.set_bind_group(0, &gs.soft, &[]); r.draw(0..4, 0..nsoft); } }
         {
             let mut r = pass(&mut e, "light", &[(&t.hdr.v, Some([0.0; 4]))], Some((&t.depth.v, None, false)));
             r.set_pipeline(if fire.on { &self.p.light } else { &self.p.calm }); r.set_bind_group(0, &gs.light, &[]); r.draw(0..3, 0..1);
             r.set_pipeline(&self.p.sky); r.set_bind_group(0, &gs.sky, &[]); r.draw(0..3, 0..1);
             r.set_pipeline(&self.p.pane); r.set_bind_group(0, &self.g_scene, &[]); r.set_bind_group(1, &self.g_dyn[MAIN], &[]); r.set_bind_group(2, &self.g_pane, &[]); r.set_vertex_buffer(0, self.vb.slice(..)); r.set_index_buffer(self.ib.slice(..), IndexFormat::Uint32);
-            for (x, q) in dynv.iter().enumerate().filter(|(_, q)| q.glass) { let m = self.meshes[q.mesh as usize]; r.draw_indexed(m.first..m.first + m.count, m.base, x as u32..x as u32 + 1); stats.draws += 1; }
+            for (x, q) in dynv.iter().enumerate().filter(|(_, q)| q.glass && (self.layer == 0 || self.layer > 32)) { let m = self.meshes[q.mesh as usize]; r.draw_indexed(m.first..m.first + m.count, m.base, x as u32..x as u32 + 1); stats.draws += 1; }
             r.set_bind_group(0, &gs.fx, &[]);
-            if let Some((x, y, w, h)) = veil { r.set_pipeline(&self.p.lay); r.set_scissor_rect(x, y, w, h); r.draw(0..3, 0..1); r.set_scissor_rect(0, 0, t.w, t.h); }
-            if nfx > nsoft { r.set_pipeline(&self.p.fx); r.draw(0..4, nsoft..nfx); }
+            if let Some((x, y, w, h)) = veil.filter(|_| airy) { r.set_pipeline(&self.p.lay); r.set_scissor_rect(x, y, w, h); r.draw(0..3, 0..1); r.set_scissor_rect(0, 0, t.w, t.h); }
+            if nfx > nsoft && airy { r.set_pipeline(&self.p.fx); r.draw(0..4, nsoft..nfx); }
         }
         { let mut r = pass(&mut e, "taa", &[(&t.hist[par].v, Some([0.0; 4])), (&t.lens.v, Some([0.0; 4]))], None); r.set_pipeline(&self.p.taa); r.set_bind_group(0, &gs.taa, &[]); r.draw(0..3, 0..1); }
         if !self.fine_mirror && (st.lens > 0.02 || look.rain > 0.02) { let mut r = pass(&mut e, "glass", &[(&t.glass[0].v, Some([0.0; 4])), (&t.glass[1].v, Some([0.0; 4]))], None); r.set_pipeline(&self.p.glass); r.set_bind_group(0, &gs.defocus, &[]); r.draw(0..3, 0..1); }
@@ -1272,7 +1286,8 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
         for i in 0..BLOOM { quad("bloom", &t.bloom[i].v, if i == 0 { &self.p.down0 } else { &self.p.down }, &gs.down[i], true); }
         for i in 0..3 { quad("flare", &t.flare[i & 1].v, &self.p.flare[i], &gs.flare[i], true); }
         for i in (0..BLOOM - 1).rev() { quad("bloom", &t.bloom[i].v, &self.p.up, &gs.up[i], false); }
-        { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(&self.p.expose); c.set_bind_group(0, &gs.expose, &[]); c.dispatch_workgroups(1, 1, 1); }
+        if let Some(x) = self.expose { queue.write_buffer(&self.expo_b, 0, bytemuck::bytes_of(&[x, 0.0, 0.0, 0.0])); }
+        else { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(&self.p.expose); c.set_bind_group(0, &gs.expose, &[]); c.dispatch_workgroups(1, 1, 1); }
         let mut answer = None;
         if still {
             if self.sheet.as_ref().is_none_or(|s| (s.t.width(), s.t.height()) != self.out) { self.sheet = Some(tex2(d, "photo", self.out.0, self.out.1, HDR, false)); self.gathered = 0; }
@@ -1312,6 +1327,9 @@ let cube_level = |m: u32| cube.t.create_view(&TextureViewDescriptor { dimension:
         stats.steps[3] = stats.tris;
         self.stats = stats;
     }
+
+    /// Where the eye's adaptation is kept.
+    pub fn eye(&self) -> &Buffer { &self.expo_b }
 
     /// Lettering for photos, as red, green, blue, alpha.
     pub fn letter(&mut self, d: &Device, queue: &Queue, w: u32, h: u32, px: &[u8]) {

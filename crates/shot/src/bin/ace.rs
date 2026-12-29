@@ -20,7 +20,15 @@ fn main() {
     // Rain takes grip away, so a run filmed with WEATHER=... has to be planned with it too.
     if let Ok(w) = std::env::var("WEATHER") { fresh.climate.set(match w.as_str() { "mist" => Front::Mist, "rain" => Front::Rain, "storm" => Front::Storm, _ => Front::Clear }, 1e9); fresh.climate.settle(); }
     let t = std::time::Instant::now();
-    let p = afterglow_shot::ace::plan(&fresh, secs, keep);
+    // AFTER=run.plan,85 keeps the first 85 seconds of a run planned earlier and works out how it goes on.
+    let p = match std::env::var("AFTER") {
+        Ok(v) => {
+            let (f, at) = v.split_once(',').unwrap(); let mut head = afterglow_shot::ace::unpack(&std::fs::read(f).unwrap()); head.truncate((at.parse::<f32>().unwrap() / STEP) as usize);
+            let mut g = fresh.clone(); for i in &head { g.tick(*i); g.events.clear(); }
+            let rest = afterglow_shot::ace::plan(&g, secs - head.len() as f32 * STEP, keep); head.extend(rest); head
+        }
+        _ => afterglow_shot::ace::plan(&fresh, secs, keep),
+    };
     let took = t.elapsed().as_secs_f32();
     if let Some(f) = a.get(6) { std::fs::write(f, afterglow_shot::ace::pack(&p)).unwrap(); }
     let mut trace = String::new();

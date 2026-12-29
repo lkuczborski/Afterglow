@@ -3,7 +3,8 @@
 //! `rig:angle,height,distance,lens,aim height,aim sideways` flies along with the car; the angle counts in degrees from straight ahead of
 //! it, so 180 is behind. `body:` is the same but bolted to the car, so it turns with it. `drone:` is `rig` without the rule that the
 //! camera stays between the barriers. `post:second,right,height,lens[,aim height]` stands beside the road where the car will be at that
-//! second and pans with it as it goes by.
+//! second and pans with it as it goes by. `way:second,` and the six values of `rig`, once for each stop with `|` in between, is a drone
+//! that flies smoothly through all of its stops.
 use afterglow_core::glam::{vec3, Vec3};
 use afterglow_core::math::*;
 use afterglow_core::{Game, Input};
@@ -12,7 +13,7 @@ use crate::look::Camera;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind { Rig, Body, Drone, Post }
 #[derive(Clone)]
-pub struct Film { kind: Kind, v: Vec<(f32, f32)>, yaw: Option<f32>, spot: Option<Vec3>, look: Option<Vec3>, lens: Option<f32>, zoom: bool }
+pub struct Film { stops: Vec<[f32; 7]>, kind: Kind, v: Vec<(f32, f32)>, yaw: Option<f32>, spot: Option<Vec3>, look: Option<Vec3>, lens: Option<f32>, zoom: bool }
 
 /// `a>b` or a plain number, several with commas.
 pub fn ramps(s: &str) -> Vec<(f32, f32)> {
@@ -23,10 +24,14 @@ pub fn along(v: (f32, f32), u: f32) -> f32 { v.0 + (v.1 - v.0) * u }
 impl Film {
     pub fn new(s: &str) -> Self {
         let (k, v) = s.split_once(':').unwrap();
+        if k == "way" {
+            let stops = v.split('|').map(|x| { let n: Vec<f32> = x.split(',').map(|x| x.trim().parse().unwrap()).collect(); n.try_into().expect("a stop is seven numbers") }).collect();
+            return Film { stops, ..Film::of(Kind::Drone, &[]) };
+        }
         let kind = match k { "rig" => Kind::Rig, "body" => Kind::Body, "drone" => Kind::Drone, "post" => Kind::Post, _ => panic!("no camera called {k}") };
-        Film { kind, v: ramps(v), yaw: None, spot: None, look: None, lens: None, zoom: false }
+        Film { stops: vec![], kind, v: ramps(v), yaw: None, spot: None, look: None, lens: None, zoom: false }
     }
-    pub fn of(kind: Kind, v: &[(f32, f32)]) -> Self { Film { kind, v: v.to_vec(), yaw: None, spot: None, look: None, lens: None, zoom: false } }
+    pub fn of(kind: Kind, v: &[(f32, f32)]) -> Self { Film { stops: vec![], kind, v: v.to_vec(), yaw: None, spot: None, look: None, lens: None, zoom: false } }
     /// A camera waiting at `spot` for the car to come by, zooming to keep it `fill` of the picture's height; `wide` is its widest lens.
     pub fn post(spot: Vec3, fill: f32, wide: f32, aim: f32) -> Self { Film { spot: Some(spot), zoom: true, ..Film::of(Kind::Post, &[(fill, fill), (0.0, 0.0), (0.0, 0.0), (wide, wide), (aim, aim)]) } }
     /// The same camera before its first frame.
@@ -38,6 +43,18 @@ impl Film {
         let n = ((lead + self.v[0].0) / afterglow_core::game::STEP) as usize;
         for i in 0..n { let inp = plan.and_then(|p| p.get(step + i).copied()).unwrap_or_else(|| g.bot()); g.tick(inp); g.events.clear(); }
         self.spot = Some(g.track.at(g.car.s).at(self.v[1].0, self.v[2].0));
+    }
+    /// For `way:`: where it is after `t` seconds. A curve through the stops that never overshoots one.
+    pub fn fly(&mut self, t: f32) {
+        let s = &self.stops;
+        if s.is_empty() { return; }
+        let i = s.iter().rposition(|x| x[0] <= t).unwrap_or(0).min(s.len() - 2);
+        let slope = |i: usize, k: usize| (s[i + 1][k] - s[i][k]) / (s[i + 1][0] - s[i][0]);
+        let lean = |i: usize, k: usize| { if i == 0 || i + 1 == s.len() { return 0.0; } let (a, b) = (slope(i - 1, k), slope(i, k)); if a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) } };
+        let h = s[i + 1][0] - s[i][0];
+        let u = ((t - s[i][0]) / h).clamp(0.0, 1.0);
+        let (u2, u3) = (u * u, u * u * u);
+        self.v = (1..7).map(|k| { let x = s[i][k] * (2.0 * u3 - 3.0 * u2 + 1.0) + lean(i, k) * h * (u3 - 2.0 * u2 + u) + s[i + 1][k] * (3.0 * u2 - 2.0 * u3) + lean(i + 1, k) * h * (u3 - u2); (x, x) }).collect();
     }
     /// `u` runs from 0 to 1 over the shot.
     pub fn frame(&mut self, cam: &mut Camera, g: &Game, u: f32, dt: f32, time: f32) {

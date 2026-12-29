@@ -89,10 +89,26 @@ fn env(d: vec3f, r: f32, s: Sh, car: f32) -> vec3f { // sky where probes see sky
   if (car > 0.) { let q = textureSampleLevel(t_cube, s_lin, d, r * 6. + log2(f32(textureDimensions(t_cube).x) / 128.)); c = mix(c, q.rgb, car); } return c;
 }
 /// Where nothing stands in front of the sky.
-@fragment fn fs_sky(v_: VL) -> @location(0) vec4f { let pos = v_.pos; let uv = pos.xy * F.res.zw; let fog = textureSampleLevel(t_fog, s_lin, uv, 0.); let d = normalize(wpos(uv, .0001) - F.cam.xyz); let jj = ign(pos.xy, F.origin.w); CJ = (vec2f(jj, fract(jj * 7.77 + .3)) - .5) * 2.4 / vec2f(textureDimensions(t_cloud)); var c = sky(d); let m = dot(d, F.sun.xyz); let tq = select(1., cloud_tex(d).z, d.y > 0.); let rim = mix(.999945, .99982, F.glow.w); let q = smoothstep(rim, rim + (1. - rim) * .30, m) * F.sun.w * tq * tq * smoothstep(-.004, .002, d.y); c += F.glow.rgb * q; return vec4f(c * mix(1., fog.a, .35) + fog.rgb * .45, 1.); }
+@fragment fn fs_sky(v_: VL) -> @location(0) vec4f { let pos = v_.pos; let uv = pos.xy * F.res.zw;
+  //%if (F.jitter.z > .15 && F.jitter.z < .305) { return vec4f(select(select(vec3f(.020, .024, .050), night(1.), F.jitter.z > .205 && F.jitter.z < .215), vec3f(0.), F.jitter.z > .295), 1.); }
+  let fog = textureSampleLevel(t_fog, s_lin, uv, 0.); let d = normalize(wpos(uv, .0001) - F.cam.xyz); let jj = ign(pos.xy, F.origin.w); CJ = (vec2f(jj, fract(jj * 7.77 + .3)) - .5) * 2.4 / vec2f(textureDimensions(t_cloud)); var c = sky(d); let m = dot(d, F.sun.xyz); let tq = select(1., cloud_tex(d).z, d.y > 0.); let rim = mix(.999945, .99982, F.glow.w); let q = smoothstep(rim, rim + (1. - rim) * .30, m) * F.sun.w * tq * tq * smoothstep(-.004, .002, d.y); c += F.glow.rgb * q;
+  //%if (F.jitter.z > .305 && F.jitter.z < .335) { return vec4f(c, 1.); }
+  return vec4f(c * mix(1., fog.a, .35) + fog.rgb * .45, 1.); }
+// Lines that begin with //% are switched on by the recorder only (LAYER=20..34, see shader_text): the picture before it is finished. 20 to 24 show
+// one property of the surfaces, 30 to 34 stop adding light at a certain point.
+//%fn night(t: f32) -> vec3f { let c = array(vec3f(.98, .93, .80), vec3f(1., .62, .30), vec3f(.86, .24, .42), vec3f(.40, .12, .48), vec3f(.13, .07, .27), vec3f(.035, .025, .085)); let x = sat(t) * 4.999; let i = u32(x); var k = c; return mix(k[i], k[i + 1u], fract(x)); }
+//%fn bare(layer: f32, p: vec3f, n: vec3f, V: vec3f, al: vec3f, r: f32, metal: f32, glow: f32, wet: f32, dist: f32, id: u32, line: f32) -> vec3f {
+//%  if (layer < .205) { var k = line; if (id == 6u) { let q = (p.xz + F.origin.xz) / 6.; let g = abs(fract(q) - .5) / max(fwidth(q), vec2f(1e-5)); k = smoothstep(1.4, .4, min(g.x, g.y)) * smoothstep(.5, .1, max(fwidth(q).x, fwidth(q).y)); }
+//%    let car = id == 4u || id == 11u || id == 14u || length(p - F.car.xyz) < 2.75 && dot(p - F.car.xyz, F.car_up.xyz) > .06; let far = exp(-dist / 260.); let face = .35 + .65 * sat(dot(n, normalize(vec3f(.4, .8, .3)))); let c = select(vec3f(.16, .62, .95), vec3f(1., .56, .26), car); return vec3f(.020, .024, .050) + c * .10 * face * mix(.35, 1., far) + c * k * mix(.18, .95, far) * select(1., .30 + .85 * face * face, car); }
+//%  if (layer < .215) { return night(log2(max(dist, 2.) / 2.) / 9.2); }
+//%  if (layer < .225) { return n.xzy * .5 + .5; }
+//%  if (layer < .235) { return sqrt(al); }
+//%  let gloss = 1. - r; var c = mix(vec3f(.050, .060, .105), vec3f(.20, .78, .92), smoothstep(.15, .95, gloss)); c = mix(c, vec3f(1., .70, .25) * (.35 + .65 * gloss), metal); c = mix(c, vec3f(1., .22, .55), sat(glow * 3.)); return c * (.55 + .45 * abs(dot(n, V)));
+//%}
 @fragment fn fs(v_: VL) -> @location(0) vec4f { let pos = v_.pos; var seen = 0.;
   let t = vec2i(pos.xy); let uv = pos.xy * F.res.zw; let z = textureLoad(t_depth, t, 0); 
   let A = textureLoad(t_a, t, 0); let N4 = textureLoad(t_n, t, 0); let M = textureLoad(t_m, t, 0); let id = u32(M.w * 255. + .5); let fin = id == 4u || id == 11u; var nq = N4.xy; if (fin) { let f = N4.z * 1023. + .5; let h = floor(f / 32.); nq = (floor(nq * 1023. + .5) + (vec2f(h, floor(f - h * 32.)) + .5) / 32.) / 1023.; } let flat_ = oct_dec(nq); var n = flat_; var lean = vec3f(0.); if (id == 1u) { lean = vec3f(round(N4.z * 1023.) - 512., 0., round(M.z * 255.) - 128.) / vec3f(511., 1., 127.); n = normalize(n + lean * STONE); } var al = A.rgb * A.rgb; let r = clamp(M.x, .035, 1.); let me = select(M.y, 0., id == 1u || id == 6u || id == 11u); if (id == 6u) { al = mix(DEEP, al, A.a); } let p = wpos(uv, z); let V0 = F.cam.xyz - p; let dist = length(V0); let V = V0 / dist; let nv = abs(dot(n, V)) + 1e-3; let j = ign(pos.xy, F.origin.w); let tr = select(N4.z, 0., fin || id == 1u);
+  //%if (F.jitter.z > .15 && F.jitter.z < .275) { return vec4f(bare(F.jitter.z, p, n, V, al, r, me, select(sq(M.z), 0., id == 1u), 0., dist, id, A.r), 1.); }
   let hv = half_at(uv, z); let fog = gather(t_fog, hv); let aob = gather(t_ao, hv); var ao = min(aob.a, 1.) * select(A.a, 1., id == 6u);
   var tread = 1.; // where a tyre sits on the road no light of any kind gets in
   var under = 1.; // what the car itself keeps of the light from lamps right above it
@@ -106,16 +122,19 @@ fn env(d: vec3f, r: f32, s: Sh, car: f32) -> vec3f { // sky where probes see sky
   // distant clouds and the horizon take the edge off
   c += F.light_col.rgb * s * (df / PI * sat(nl) * (1. - tr * .3) * burley(sat(nl), nv, sat(dot(l, normalize(l + V))), r)); let leaf = select(1., .3, tr > 0.); let sp = spec(n, V, l, f0, max(a, .012)) * ms_ * leaf; { let q = F.light_col.rgb * s * min(sp, vec3f(60.)); c += q; seen = lum(q); }
   if (tr > 0.) { let far = 1. - .88 * smoothstep(50., 170., dist); let bk = pow(sat(dot(-V, l)), 3.); c += F.light_col.rgb * s * df * vec3f(1.15, 1., .55) * tr * (.16 * sat(-nl * .6 + .5) + .85 * bk) * far; }
+  //%let step_ = F.jitter.z; let own_glow = al * select(sq(M.z) * EMAX, 0., id == 1u); if (step_ > .295 && step_ < .305) { return vec4f(max(c * tread, vec3f(0.)), 1.); }
   // lightning
   if (F.cloud_lit.w > .004) { let bd = normalize(vec3f(cos(F.fine.z), .60, sin(F.fine.z))); c += vec3f(.58, .70, 1.) * F.cloud_lit.w * 3.2 * (df / PI * (.22 + .78 * sat(dot(n, bd))) * (.4 + .6 * ao) + spec(n, V, bd, f0, max(a, .10)) * .35); }
   // diffuse GI + near-field bounce
   var gi = vec3f(0.); if (sh.w < 1.) { gi = sky_irr(n) * (1. - sh.w); } if (sh.w > 0.) { gi += sh_irr(sh, n) * sh.w; } let ms = vec3f(1.) + (al * .55) * (1. - ao); c += kd * df / PI * gi * pow(vec3f(ao), 1. / ms) + df * aob.rgb * .9; if (tr > 0.) { c += df / PI * (sh_irr(sh, -n) * .55 + sh_irr(sh, vec3f(0., 1., 0.)) * .45) * tr * 1.1 * sqrt(ao) + df / PI * sky_irr(vec3f(n.x, abs(n.y) + .5, n.z)) * tr * .30 * sqrt(ao); }
+  //%if (step_ > .305 && step_ < .315) { return vec4f(max(c * tread, vec3f(0.)), 1.); }
   // lamps and neon
   let tl = fine_at(uv); for (var h = 0u; h < 2u; h++) { var bits = LT[tl][h]; while (bits != 0u) { let i = h * 32u + firstTrailingBit(bits); bits &= bits - 1u; let d = L[i].p.xyz - p; let r2 = dot(d, d); let R = L[i].p.w; if (r2 > R * R) { continue; } let q = sqrt(r2); let ld = d / q; let kd_ = L[i].c.w; let at = sq(sat(1. - sq(r2 / (R * R)))) / (r2 + .35) * select(1., smoothstep(-.10, .30, ld.y), kd_ == 1.25); let dn = sat(dot(n, ld)); if (dn <= 0. && tr <= 0.) { continue; } c += L[i].c.rgb * at * select(mix(1., under, smoothstep(.30, .80, ld.y)), under, kd_ == 1.25) * (df / PI * mix(dn, dn * .6 + .3, tr) + lamp_spec(n, V, ld, f0, max(a, .05), .9 * select(1. - mir * min(kd_, 1.), smoothstep(.52, .66, r), kd_ > 1.5))); } }
   let fq = F.fire[0].xyz - p; let fd = dot(fq, fq); if (FIRE && fd < 400. && r < .66 && tr <= 0.) { c += fire_seen(p, n, V, f0, eb, a, j) * smoothstep(.66, .52, r) * smoothstep(400., 200., fd); }
   // headlights: twin beams with a flat cut-off, plus tail-light spill, which leaves the lamps mostly level and so fades in softly on the road
   if (F.car_fwd.w > .01) { let rt = vec3f(-F.car_fwd.z, 0., F.car_fwd.x); for (var k = 0; k < 2; k++) { let o = F.car.xyz + F.car_fwd.xyz * 2.0 + rt * select(-.56, .56, k == 1) + vec3f(0., .72, 0.); let d = o - p; let q = length(d); let ld = d / q; let e = -ld; let fw = dot(e, F.car_fwd.xyz); let si = dot(e, rt); let ve = e.y; let b = smoothstep(.62, .97, fw) * smoothstep(.055, -.015, ve) + .06 * smoothstep(.3, .9, fw); if (b <= 0.) { continue; } c += vec3f(1., .86, .66) * F.car_fwd.w * b * 95. / (q * q * .55 + 7.) * (df / PI * sat(dot(n, ld)) * 1.6 + spec(n, V, ld, f0, max(a, .04))); } }
   for (var k = 0; k < 2 && F.car_up.w < .5; k++) { let o = F.car.xyz - F.car_fwd.xyz * 2.35 + vec3f(-F.car_fwd.z, 0., F.car_fwd.x) * select(-.56, .56, k == 1) + vec3f(0., .74, 0.); let d = o - p; let q2 = dot(d, d); if (q2 < 80. && id != 4u) { let ld = d / sqrt(q2); let co = dot(ld, F.car_fwd.xyz); if (co <= 0.) { continue; } let b = co * co; c += vec3f(.5, .025, .0075) * (.6 + 3.4 * F.car.w) * (.15 + F.weather.w) * b * sq(sat(1. - q2 / 80.)) / (q2 + 1.6) * (df * sat(dot(n, ld)) + spec(n, V, ld, f0, max(a, .06)) * 2. * (1. - mir)); } }
+  //%if (step_ > .315 && step_ < .325) { return vec4f(max(c * tread + own_glow, vec3f(0.)), 1.); }
   // reflections
   // where the traced reflection is complete, the surroundings behind it are never looked up
   let R = reflect(-V, n); let isc = f32(id == 4u || id == 11u || id == 14u); var rr: vec4f; var tb = t; var hr = hv;
@@ -136,6 +155,7 @@ fn env(d: vec3f, r: f32, s: Sh, car: f32) -> vec3f { // sky where probes see sky
     let fc = .045 + .955 * pow(1. - nv, 5.); let q = coat * fc * so + F.light_col.rgb * s * min(spec(n, V, l, vec3f(.045), .0035), vec3f(30.)); c = c * (1. - fc) + q; seen = seen * (1. - fc) + lum(q); }
   if (id == 6u) { // light entering the back of a wave comes out green near its crest
     let ss = pow(sat(dot(V, -normalize(l + n * .5))), 4.) * sq(M.y) * smoothstep(-.05, .25, l.y + .12); c += vec3f(.020, .150, .115) * F.light_col.rgb * s * ss * .42; }
+  //%if (step_ > .325 && step_ < .335) { return vec4f(max(c * tread + own_glow, vec3f(0.)), 1.); }
   switch u32(F.jitter.z) { case 1u: { return vec4f(vec3f(s), 1.); } case 2u: { return vec4f(gi * .3, 1.); } case 3u: { return vec4f(vec3f(ao), 1.); } case 4u: { return textureSampleLevel(t_ssr, s_lin, uv, 0.); } case 5u: { return vec4f(al, 1.); } case 6u: { return vec4f(n * .5 + .5, 1.); } case 7u: { return vec4f(fog.rgb, 1.); } case 9u: { return vec4f(select(vec3f(0.), rr.rgb, id == 1u && rr.a > .9), 1.); } default: {} }
   let e = select(sq(M.z) * EMAX, 0., id == 1u); c = c * tread + al * e; let own = 1. - sat(seen / max(lum(c), 1e-4)) * select(smoothstep(.60, .30, M.x), 1., u32(M.w * 255. + .5) == 1u); c = aerial(c, p, dist); { let h = smoothstep(260., 1300., dist); c = c * mix(fog.a, mix(1., fog.a, .35), h) + fog.rgb * mix(1., .45, h); } // far land fades into exactly the air its sky is seen through
   return vec4f(max(c, vec3f(0.)), own); // how much of this light belongs to the surface itself; the rest is mirrored and moves differently

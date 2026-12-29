@@ -80,6 +80,8 @@ const MEAN = array<vec3f, 13>(vec3f(.245, .228, .216), vec3f(.236, .146, .082), 
 fn mean(l: i32) -> vec3f { var m = MEAN; return m[l]; }
 fn detail(c: vec3f, l: i32) -> vec3f { return min(c / mean(l), vec3f(3.)); }
 @fragment fn fs(v: VO) -> G { return shade(v); }
+//%/// Layer 20: the edges of the triangle a pixel lies in, by how close it is to one of the sides. Tiny triangles fade to an even tone.
+//%fn wired(g0: G, b: vec3f) -> G { var g = g0; if (abs(F.jitter.z - .20) > .004) { return g; } let w = max(fwidth(b), vec3f(1e-6)); let e = b / w; let near = min(e.x, min(e.y, e.z)); let big = smoothstep(.55, .12, max(w.x, max(w.y, w.z))); g.a = vec4f(vec3f(mix(.55, smoothstep(1.5, .5, near), big)), 1.); return g; }
 @fragment fn fs_cut(v: VO) -> G {
   let h = ign(v.pos.xy, F.origin.w); let i = I[v.inst]; let ux = dpdx(v.uv); let uy = dpdy(v.uv);
   if (v.id == 3u || card(v.id)) {
