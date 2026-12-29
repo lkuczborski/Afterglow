@@ -1,27 +1,36 @@
-# Tests the game, builds the browser version and puts it on GitHub Pages, on every change of main.
+# Tests the game and builds the browser version for every pull request and every change of main; from main it also goes on GitHub Pages.
+# Everything runs on Linux: the queue for Macs can take longer than all the work together.
 name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
     paths-ignore: ['**.md', 'docs/**', 'tools/runs/**', 'tools/blender/**', 'LICENSE']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'tools/runs/**', 'tools/blender/**', 'LICENSE']
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.ref == 'refs/heads/main' && 'pages' || github.ref }}
+  cancel-in-progress: true # a newer change carries the older one with it
 env:
   RUST: 1.100.1
 jobs:
-  test: # needs no graphics chip, and the queue for Linux machines is short
+  test: # needs no graphics chip
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, keeps the libraries built last time
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: test-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
       - run: cargo test --release --workspace --locked
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,17 +39,25 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
           get() { curl -fsSL --retry 3 -o "$1" "$2" && echo "$3  $1" | shasum -a 256 -c -; }
-          get bindgen.tgz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-aarch64-apple-darwin.tar.gz b90ddb9357f584b1af897d58ad77e4cce2b48fc17e2a967bc249a87f72809444
-          get binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-arm64-macos.tar.gz 59b85a599916ea2956cf2cd83d7daf26911b3aa695c2102bb1daf39b818d732c
+          get bindgen.tgz https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+          get binaryen.tgz https://github.com/WebAssembly/binaryen/releases/download/version_134.a/binaryen-version_134.a-x86_64-linux.tar.gz 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
           mkdir bindgen binaryen && tar -xzf bindgen.tgz -C bindgen --strip-components 1 && tar -xzf binaryen.tgz -C binaryen --strip-components 1
           echo "$RUNNER_TEMP/bindgen" >> "$GITHUB_PATH"; echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
       - run: wasm-bindgen --version && wasm-opt --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, keeps the libraries built last time
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: web-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml') }}
       - run: bash tools/build_web.sh
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist
   deploy:
     needs: [test, build]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
