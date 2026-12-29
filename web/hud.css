@@ -137,3 +137,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--ink);
 #pflash{position:fixed;inset:0;background:#fff5e6;opacity:0}#pflash.on{animation:flash .5s ease-out}@keyframes flash{0%{opacity:.75}100%{opacity:0}}
 @media(max-width:760px){#panel{top:auto;left:0;width:auto;height:min(44vh,390px);padding-top:10px}#panel header{padding:0 14px 6px}#panel h2{font-size:26px}#ptabs{padding:0 14px}#pbody{padding:16px 14px}#panel footer{padding:10px 14px max(12px,env(safe-area-inset-bottom))}#photo #psave{font-size:20px;padding:14px 0 13px}#psay{right:0;bottom:calc(min(44vh,390px) + 14px);max-width:88vw}#pbody fieldset{grid-template-columns:repeat(4,1fr)}.films{grid-template-columns:repeat(4,1fr)}#rfoot{flex-wrap:wrap}#rbars{flex-basis:100%;margin:0}}
 @media(prefers-reduced-motion:reduce){#pflash.on{animation:none}}
+/* Fingers and phones: meters that can be read at arm's length, nitro that can be pressed, menus clear of the notch. */
+@media(pointer:coarse){:root{--u:clamp(.76px,min(.165vw,.125vh),1.6px)}#noskey{display:none}#nos.has{pointer-events:auto}#nos::before{content:"";position:absolute;inset:-34px -40px -40px -60px}}
+#menu{padding-left:max(28px,6vw,calc(env(safe-area-inset-left) + 12px));padding-right:max(28px,6vw,env(safe-area-inset-right))}
+#row6{right:max(24px,4vw,env(safe-area-inset-right))}#card{left:max(28px,4vw,calc(env(safe-area-inset-left) + 8px))}
+@media(max-width:760px){#row6{right:14px}#card{left:20px}}
+@media(max-height:480px) and (min-width:600px){#menu{gap:11px;padding-top:18px;padding-bottom:18px}#menu h1{font-size:clamp(40px,17vh,72px);margin-bottom:0}#menu p{font-size:17px;max-width:44em}#menu button{font-size:22px;padding:14px 34px 13px 29px}#menu .quiet{padding:14px 26px 13px 22px}#res{gap:8px 34px;font-size:15px}#res b{font-size:27px}}
+.cannot{background:#0b0409 url(share.jpg) 62% 0/auto 130% no-repeat}.cannot #c{display:none}.cannot #menu{background:linear-gradient(20deg,rgb(18 6 16/.92),rgb(18 6 16/.35) 70%)}

@@ -29,6 +29,13 @@ city 18.4 -> 13.8 ms, pass 14.8, coast 12.0, bridge 11.2, garage 11.9; 60 in all
 - Pictures against round one: 0.2-0.7 of 255 on average, trembling equal in seven scenes. `try.py` measures shader variants, `even.sh` the spread over frames.
 - Left: 0.2-0.4 s standing still when a stage starts, once a single 80 ms gap in the city; cause unknown.
 
+## Launch check, 29 Dec (branch `fix/launch-check`)
+- Phones: start on Low (tablets Medium), meters at least .76 of full size on touch screens, menus keep clear of the notch. Nitro could not be pressed at all: `#hud` lets touches through and `#nos` had inherited it.
+- WebGPU is asked for before anything is downloaded; without it `cannot()` says where the game runs. The iOS Simulator has no WebGPU, so it is good for testing exactly that page and nothing else.
+- When the browser takes the graphics chip away (`App::lost`) the page reloads, once in 30 s at most. Tested by destroying the device.
+- Link preview: tags in `index.html`, `web/share.jpg` (still 76). The addresses in the tags are absolute: change them if the game gets a domain of its own.
+- Not tried on a real phone yet: frame rate, heat, sound.
+
 ## Smaller download, 26 Dec (branch `perf/download`)
 - `dist` 78 -> 31 MB, bit for bit the same after unpacking. `tools/build_web.sh` zips everything big (`crates/shot/src/bin/squeeze.rs`, which checks each file); models are first put in order by `crates/render/src/pack.rs`. `assets/` and the recorder keep the plain files.
 - In the page: `web/unzip.js` (`DecompressionStream`). Until Drive can be pressed, 50 Mbit/s: Safari 14.7 -> 6.4 s, Chrome 14.8 -> 6.5 s; from the own disk 1.0-1.2 s both before and after. Measured with `tools/speed/load.py DIST PORT MBIT`.
