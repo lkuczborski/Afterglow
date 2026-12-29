@@ -224,6 +224,7 @@ struct GO { @location(0) film: vec4f, @location(1) veil: vec4f }
 fn develop(v0: V) -> vec4f {
   let v = v0; let as_ = F.out.x * F.out.w; var film = vec4f(0.);
   if (F.jitter.w > .5) { film = drops(v.uv); } else if (K.d.x > .02 && F.jitter.z <= 0.) { film = textureSampleLevel(t_film, s_lin, v.uv, 0.); film = vec4f(film.xy / max(film.z, 1e-4), film.z, film.w / max(film.z, 1e-4)); }
+  //%if (F.jitter.z > .295 && F.jitter.z < .345) { var l = textureSampleLevel(t0, s_lin, v.uv, 0.).rgb * select(1., 2.3, F.jitter.z < .315) * Xr[0] * exp2(K.c.w) * K.b.rgb; l = agx(l); l = pow(max(l + K.c.rgb * (1. - l), vec3f(0.)), vec3f(1.12)); l = max(mix(vec3f(lum(l)), l, K.b.w * 1.38), vec3f(0.)); return vec4f(agx_out(l), 1.); }
   let ctr = v0.uv - .5; let r2 = dot(ctr, ctr); let o = F.out.zw; if (F.jitter.z > 0.) { return vec4f(textureSampleLevel(t0, s_lin, v.uv, 0.).rgb, 1.); }
   let vt = length(textureSampleLevel(t3, s_lin, v.uv, 0.).xy); let here = textureSampleLevel(t0, s_lin, v.uv, 0.).rgb; var c = here; let moving = smoothstep(1.2, 3.5, vt);
   if (K.d.z <= .02) {
