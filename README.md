@@ -24,6 +24,7 @@ python3 -m http.server 8123 -d dist          # then open http://localhost:8123
 | Shift | Nitro |
 | C | Camera view |
 | P | Photo Mode |
+| F | Full screen |
 | R | Replay, after a run |
 | M | Sound off or on |
 
