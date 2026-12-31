@@ -8,7 +8,7 @@ Written in Rust with its own engine on WebGPU. All sound and music is synthesise
 
 ## Play
 
-**[Play Afterglow in your browser](https://lkuczborski.github.io/Afterglow/)**, a 31 MB download. It needs a browser with WebGPU, such as a recent Chrome or Safari, and is best on a computer with a keyboard.
+**[Play Afterglow in your browser](https://afterglow.kuczborski.dev/)**, a 31 MB download. It needs a browser with WebGPU, such as a recent Chrome or Safari, and is best on a computer with a keyboard.
 
 To build and run it yourself:
 
